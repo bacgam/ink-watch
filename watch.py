@@ -18,11 +18,25 @@ CHAINS = {
     "Ink 메인넷": "https://explorer.inkonchain.com",
     "Ink 테스트넷": "https://explorer-sepolia.inkonchain.com",
 }
-# 팀 지갑: (체인, 주소, 알림에 붙일 이름). 출처: NADO 공식 SDK @nadohq/shared 의 deployer 값
+# INK 토큰(Ink 재단 InkToken, 10억 개, 2026-11 기준 전송 잠김). 출처: 체인 조사(검증 소스·소유자 Safe). 공식 발표 전 주소
+INK_TOKEN = "0x5f60D5967a74d17a2dCE8CE303551E2402BDf6A5"
+INK_VESTER = "0x38f7aFF4Dc496b016d4e442d10ba007a628569Dc"  # INK MerkleVester(베스팅·청구)
+TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+UPGRADED_TOPIC = "0xbc7cd75a20ee27fd9adebab32041f755214dbc6bffa90cc0225b39da2e5c2d3b"
+# 팀 지갑: (체인, 주소, 알림에 붙일 이름, 볼 거래 방향). 방향 from = 이 지갑이 보낸 거래, to = 이 주소로 들어온 거래
+# (Safe·컨트랙트는 직접 거래를 보내지 않으므로 to). NADO 출처: 공식 SDK @nadohq/shared 의 deployer 값
 WALLETS = [
-    ("Ink 메인넷", "0xC1cC56caB60e832665E6c3780BfEBe3C1C971603", "NADO 배포자"),
-    ("Ink 테스트넷", "0x59841b3761Ed1D089a783E4d7CB49E4534CD4F85", "NADO 테스트넷 배포자"),
+    ("Ink 메인넷", "0xC1cC56caB60e832665E6c3780BfEBe3C1C971603", "NADO 배포자", "from"),
+    ("Ink 테스트넷", "0x59841b3761Ed1D089a783E4d7CB49E4534CD4F85", "NADO 테스트넷 배포자", "from"),
+    ("Ink 메인넷", "0x988c2CD94A63040C7496873fef2e3721747aD9E5", "INK 토큰 배포자", "from"),
+    ("Ink 메인넷", "0x2Ce750b90046622b0367a72135D21e3d77060d3e", "INK 재단 Safe", "to"),
+    ("Ink 메인넷", "0xEE9e891cC18c689880aBbD6061f33cbF6270c622", "INK 190M 지갑", "from"),
+    ("Ink 메인넷", INK_VESTER, "INK MerkleVester", "to"),
+    # Ink 공식 docs의 paymaster(Hello Moon)를 배포한 지갑. 새 paymaster 배포 감시용
+    ("Ink 메인넷", "0xAA3E7158960A0dBBebb8322Dbdc12499a5f42Bbb", "paymaster 배포자", "from"),
 ]
+NPM_PAYMASTER = "@hellomoon/ink-paymaster"  # Ink 공식 docs가 안내하는 paymaster SDK
+PAYMASTER = re.compile(r"paymaster", re.I)  # GitHub에서 이 이름이 든 파일이 바뀌면 ⛽
 GITHUB_ORGS = {"nadohq": "NADO", "inkonchain": "Ink"}  # GitHub 조직: 알림에 붙일 이름
 DOMAINS = ["nado.xyz", "inkonchain.com"]  # 새 하위 주소(인증서)를 감시할 공식 도메인
 MAX_COMMITS = 5  # 저장소 하나에서 한 번에 따로 알릴 커밋 수. 나머지는 묶어서 알린다
@@ -64,7 +78,7 @@ def describe_contract(base, addr, verified_at):
     """새 컨트랙트 알림(🆕·🚨)에 붙일 판단 근거 한 줄: 배포 시점, 배포자(팀 지갑인지), 잔고.
     팀 지갑이 배포하지 않았는데 오래 방치된 컨트랙트면 None(알리지 않음)."""
     api = f"{base}/api/v2"
-    team = {a.lower(): label for _, a, label in WALLETS}
+    team = {a.lower(): label for _, a, label, _ in WALLETS}
     a = get_json(f"{api}/addresses/{addr}")
     parts = []
     made_ts = None
@@ -142,10 +156,11 @@ def check_chain(chain, base, st, out):
     out.extend(reversed(found))  # 오래된 것부터
 
 
-def check_wallet(chain, addr, label, st, out):
-    """팀 지갑이 보낸 거래 중 컨트랙트 배포와 기능 호출을 out에 추가한다. 단순 토큰 전송은 뺀다."""
+def check_wallet(chain, addr, label, direction, st, out):
+    """팀 지갑의 거래(direction=from: 보낸 거래, to: 들어온 거래) 중 컨트랙트 배포와 기능 호출을 out에 추가한다.
+    단순 토큰 전송은 뺀다. 한 번에 MAX_COMMITS건이 넘으면 나머지는 묶어서 알린다(청구가 몰릴 때 대비)."""
     base = CHAINS[chain]
-    txs = [t for t in get_json(f"{base}/api/v2/addresses/{addr}/transactions?filter=from")["items"]
+    txs = [t for t in get_json(f"{base}/api/v2/addresses/{addr}/transactions?filter={direction}")["items"]
            if t.get("block_number")]
     if not txs:
         return
@@ -165,14 +180,75 @@ def check_wallet(chain, addr, label, st, out):
             name = made.get("name") or made["hash"]
             found.append(f"🚨 [{chain}] {label}: 새 컨트랙트 배포 {name}\n{base}/address/{made['hash']}")
         elif method and method not in ("transfer", "0xa9059cbb"):  # 0xa9059cbb = transfer
-            to = t.get("to") or {}
-            impl = (to.get("implementations") or [{}])[0].get("name")  # 프록시면 실제 코드 이름
-            target = impl or to.get("name") or to.get("hash", "")
+            other = (t.get("to") if direction == "from" else t.get("from")) or {}
+            impl = (other.get("implementations") or [{}])[0].get("name")  # 프록시면 실제 코드 이름
+            target = impl or other.get("name") or other.get("hash", "")
             mark = "🚨" if AIRDROP.search(method + " " + target) else "👛"
-            found.append(f"{mark} [{chain}] {label}: {method} → {target}\n{base}/tx/{t['hash']}")
+            arrow = "→" if direction == "from" else "← 보낸 곳"
+            found.append(f"{mark} [{chain}] {label}: {method} {arrow} {target}\n{base}/tx/{t['hash']}")
+
+    if len(found) > MAX_COMMITS:  # 최신순이므로 뒤쪽이 오래된 거래
+        extra = len(found) - MAX_COMMITS
+        found = found[:MAX_COMMITS] + [f"👛 [{chain}] {label}: 거래 {extra}건 더\n{base}/address/{addr}"]
+    st["last_block"] = newest
+    out.extend(reversed(found))
+
+
+def check_ink_token(st, out):
+    """INK 토큰의 전송 잠금 해제(TGE 신호)·컨트랙트 업그레이드, 감시 지갑에서 나간 INK를 out에 추가한다.
+    MerkleVester에서 나가는 청구 전송은 check_wallet이 따로 알리므로 뺀다."""
+    base = CHAINS["Ink 메인넷"]
+    logs = [x for x in get_json(f"{base}/api/v2/addresses/{INK_TOKEN}/logs")["items"] if x.get("block_number")]
+    if not logs:
+        return
+    newest = logs[0]["block_number"]
+    last = st.get("last_block")
+    if last is None:  # 첫 실행: 기준점만 잡는다
+        st["last_block"] = newest
+        return
+
+    holders = {a.lower(): label for _, a, label, _ in WALLETS if a.lower() != INK_VESTER.lower()}
+    found = []
+    for x in logs:
+        if x["block_number"] <= last:
+            break
+        topics = x.get("topics") or [None]
+        event = ((x.get("decoded") or {}).get("method_call") or "").split("(")[0]
+        tx = f"{base}/tx/{x['transaction_hash']}"
+        if event == "TransferUnpaused":
+            found.append(f"🚨 [INK] 토큰 전송 잠금 해제(TGE 신호)\n{tx}")
+        elif topics[0] == UPGRADED_TOPIC:
+            found.append(f"🚨 [INK] 토큰 컨트랙트 업그레이드(로직 교체)\n{tx}")
+        elif topics[0] == TRANSFER_TOPIC:
+            sender, receiver = "0x" + topics[1][-40:], "0x" + topics[2][-40:]
+            who = holders.get(sender.lower())
+            if who:
+                value = int(x.get("data") or "0x0", 16) / 1e18
+                to = holders.get(receiver.lower(), receiver)
+                found.append(f"👛 [INK] {who}에서 {amount(value)} INK 이동 → {to}\n{tx}")
 
     st["last_block"] = newest
     out.extend(reversed(found))
+
+
+def check_npm_paymaster(st, out):
+    """paymaster SDK의 새 버전을 out에 추가한다. 지원 토큰 목록에 INK가 생기면 🚨. 1시간마다 본다."""
+    now = time.time()
+    if now - st.get("checked_at", 0) < 3600:
+        return
+    ver = get_json(f"https://registry.npmjs.org/{NPM_PAYMASTER}/latest")["version"]
+    last = st.get("version")
+    if last and ver != last:
+        url = f"https://unpkg.com/{NPM_PAYMASTER}@{ver}/dist/deployment.js"
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ink-watch"}), timeout=30) as r:
+            code = r.read().decode("utf-8", "replace")
+        page = f"https://www.npmjs.com/package/{NPM_PAYMASTER}/v/{ver}"
+        if re.search(r'symbol:\s*"INK"', code):
+            out.append(f"🚨 [paymaster] SDK {ver}: 가스비 토큰 목록에 INK 추가\n{page}")
+        else:
+            out.append(f"⛽ [paymaster] SDK 새 버전 {ver} (이전 {last})\n{page}")
+    st["version"] = ver
+    st["checked_at"] = now
 
 
 def check_defillama(st, out):
@@ -277,10 +353,16 @@ def check_github(org, label, st, out):
                     if ln.startswith("+") and AIRDROP.search(ln):
                         hits.append(f"{f['filename']}: {ln[1:].strip()[:80]}")
                         break
-            mark = "🚨" if hot or hits or AIRDROP.search(msg) else "📝"
+            pm = [f for f in files if PAYMASTER.search(f["filename"])]
+            # paymaster 파일에 INK가 새로 언급되면(가스비 토큰 추가 가능성) 🚨
+            pm_ink = any(re.search(r"^\+.*\bINK\b", f.get("patch") or "", re.M) for f in pm)
+            mark = "🚨" if hot or hits or pm_ink or AIRDROP.search(msg) else "⛽" if pm else "📝"
             line = f"{mark} {tag} 커밋: {msg.splitlines()[0]}\n{c['html_url']}"
             if hot:
                 line += "\n관련 파일: " + ", ".join(hot[:5])
+            if pm:
+                line += ("\npaymaster 파일(INK 언급): " if pm_ink else "\npaymaster 파일: ") + \
+                    ", ".join(f["filename"] for f in pm[:5])
             if hits:
                 line += "\n추가된 코드: " + " / ".join(hits[:3])
             found.append(line)
@@ -315,8 +397,11 @@ def main():
         state = {}
 
     sources = [(c, lambda st, out, c=c, b=b: check_chain(c, b, st, out)) for c, b in CHAINS.items()]
-    for chain, addr, label in WALLETS:
-        sources.append((f"{chain} {label}", lambda st, out, c=chain, a=addr, l=label: check_wallet(c, a, l, st, out)))
+    for chain, addr, label, direction in WALLETS:
+        sources.append((f"{chain} {label}",
+                        lambda st, out, c=chain, a=addr, l=label, d=direction: check_wallet(c, a, l, d, st, out)))
+    sources.append(("INK 토큰", check_ink_token))
+    sources.append(("paymaster SDK", check_npm_paymaster))
     for org, label in GITHUB_ORGS.items():
         sources.append((f"{label} GitHub", lambda st, out, o=org, l=label: check_github(o, l, st, out)))
     sources.append(("DefiLlama", check_defillama))

@@ -8,13 +8,16 @@ Ink 메인넷·테스트넷의 새 컨트랙트와 GitHub(NADO github.com/nadohq
 |---|---|
 | 🚨 | 에어드랍 신호: 이름·커밋·새로 추가된 코드·파일·브랜치·릴리스에 airdrop, claim, merkle, distribut, vesting, tge, points |
 | 🆕 | 이름에 Ink, nado, reward가 들어간 새 검증 컨트랙트. 새 컨트랙트 알림(🆕·🚨)에는 배포 시점·배포자(⭐ 팀 지갑)·잔고를 붙임 |
-| 👛 | NADO 배포자 지갑(메인넷·테스트넷)의 기능 호출. 컨트랙트 배포·머클 루트 등록은 🚨. 단순 전송은 뺌 |
+| 👛 | 감시 지갑의 기능 호출(한 번에 5건, 나머지는 묶음). 컨트랙트 배포·머클 루트 등록은 🚨. 단순 전송은 뺌. 대상: NADO 배포자(메인넷·테스트넷), INK 토큰 배포자, INK 190M 지갑, paymaster 배포자는 보낸 거래 / INK 재단 Safe, INK MerkleVester는 들어온 거래 |
+| 🚨 [INK] | INK 토큰(`0x5f60…f6A5`, 공식 발표 전 주소) 전송 잠금 해제(TGE 신호)·컨트랙트 업그레이드 |
+| 👛 [INK] | 재단 Safe·190M 지갑·토큰 배포자에서 INK가 나감(금액·받는 곳) |
+| ⛽ | paymaster SDK(`@hellomoon/ink-paymaster`) 새 버전(1시간마다), GitHub 커밋에서 paymaster 파일 변경. SDK 가스비 토큰 목록이나 paymaster 문서에 INK가 새로 생기면 🚨 |
 | 🦙 | DefiLlama에 Ink 체인 프로토콜이 새로 올라옴(1시간마다 확인) |
 | 🌐 | nado.xyz·inkonchain.com 아래 새 하위 주소의 인증서 발급(Cert Spotter API, 1시간마다). 링크는 사이트가 아니라 인증서 기록 |
 | 📝 🌿 🏷️ 📦 | NADO·Ink GitHub 기본 브랜치 새 커밋(저장소당 5건, 나머지는 묶음) / 새 브랜치 / 새 릴리스 / 새 저장소 |
 | ⚠️ ✅ | 수집 3번 연속 실패 / 그 뒤 복구 |
 
-키워드는 `watch.py` 위쪽의 `AIRDROP`, `WATCH_NAMES`에서, 감시할 GitHub 조직은 `GITHUB_ORGS`에서, 팀 지갑은 `WALLETS`에서, 도메인은 `DOMAINS`에서 고친다.
+키워드는 `watch.py` 위쪽의 `AIRDROP`, `WATCH_NAMES`에서, 감시할 GitHub 조직은 `GITHUB_ORGS`에서, 팀 지갑은 `WALLETS`(보낸 거래 from / 들어온 거래 to)에서, INK 토큰 주소는 `INK_TOKEN`에서, 도메인은 `DOMAINS`에서 고친다.
 
 ## 설정 (처음 한 번)
 
